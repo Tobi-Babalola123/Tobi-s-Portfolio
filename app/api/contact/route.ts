@@ -83,6 +83,7 @@ export async function POST(request: Request) {
     const safeEmail = escapeHtml(email);
     const safeMessage = escapeHtml(message).replace(/\n/g, "<br />");
 
+    // 1. Send the existing email notification
     await transporter.sendMail({
       from: `"Portfolio Contact" <${SMTP_USER}>`,
       to: CONTACT_EMAIL,
@@ -111,6 +112,40 @@ ${message}
         </div>
       `,
     });
+
+    // 2. Forward the enquiry to WhiteStart CRM
+    try {
+      const webhookResponse = await fetch(
+        "https://app.whitestart.ai/api/1/webhooks/hook_m4tq8zxw1p/",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email,
+            message,
+            name,
+            website: "tobiloba.dev",
+          }),
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+
+      if (!webhookResponse.ok) {
+        const errorDetails = await webhookResponse.text();
+
+        console.error(
+          "WhiteStart webhook failed:",
+          webhookResponse.status,
+          errorDetails,
+        );
+      } else {
+        console.log("Contact enquiry successfully forwarded to WhiteStart.");
+      }
+    } catch (webhookError) {
+      console.error("WhiteStart webhook error:", webhookError);
+    }
 
     return NextResponse.json({ success: true });
   } catch (error) {

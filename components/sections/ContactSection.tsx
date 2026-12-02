@@ -26,6 +26,13 @@ export default function ContactSection() {
     website: "",
   });
 
+  //   {
+  //   "email": "ravi@example.com",
+  //   "message": "I would like to know more about your services.",
+  //   "name": "Ravi Kumar",
+  //   "website": "sample website"
+  // }
+
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<FormStatus>("idle");
   const [statusMessage, setStatusMessage] = useState("");
