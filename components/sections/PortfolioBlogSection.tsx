@@ -110,8 +110,14 @@ function FeaturedStage({ reduce }: { reduce: boolean }) {
   });
   const entryX = useTransform(scrollYProgress, [0, 1], [22, 4]);
   const entryY = useTransform(scrollYProgress, [0, 1], [-22, -9]);
-  const rotateX = useTransform([entryX, t.rotateX], ([a, b]) => a + b);
-  const rotateY = useTransform([entryY, t.rotateY], ([a, b]) => a + b);
+  const rotateX = useTransform(
+    [entryX, t.rotateX],
+    (latest: number[]) => latest[0] + latest[1],
+  );
+  const rotateY = useTransform(
+    [entryY, t.rotateY],
+    (latest: number[]) => latest[0] + latest[1],
+  );
 
   const sheen = useMotionTemplate`radial-gradient(420px circle at ${t.gx} ${t.gy}, rgba(163,230,53,0.16), rgba(255,255,255,0.05) 30%, transparent 65%)`;
 
