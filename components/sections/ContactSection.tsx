@@ -21,7 +21,6 @@ const ease = [0.16, 1, 0.3, 1] as const;
 const NAV_LINKS = [
   { label: "Work", href: "#work" },
   { label: "Services", href: "#services" },
-  { label: "Process", href: "#process" },
 ];
 
 function buildDisplacementMap(w: number, h: number) {
@@ -117,7 +116,7 @@ function LiquidGlassNav() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, ease, delay: 0.2 }}
         aria-label="Primary"
-        className="fixed left-1/2 top-5 z-50 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/50 bg-white/10 p-1.5 pl-5 text-[#17212B]"
+        className="mobile-nav-clean fixed left-1/2 top-5 z-50 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/50 bg-white/10 p-1.5 pl-5 text-[#17212B] max-md:border-transparent max-md:bg-transparent max-md:p-0 max-md:shadow-none"
         style={{
           backdropFilter: backdrop,
           WebkitBackdropFilter: frosted,
@@ -130,31 +129,33 @@ function LiquidGlassNav() {
           ].join(", "),
         }}
       >
-        <a
-          href="#"
-          className="mr-3 text-sm font-semibold tracking-tight text-[#17212B]"
-        >
-          Pointone<span className="text-lime-700">.</span>
-        </a>
+        <div className="hidden md:flex items-center">
+          <a
+            href="#"
+            className="mr-3 text-sm font-semibold tracking-tight text-[#17212B]"
+          >
+            Pointone<span className="text-lime-700">.</span>
+          </a>
 
-        <div className="hidden items-center sm:flex">
-          {NAV_LINKS.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              className="rounded-full px-4 py-2 text-sm font-medium text-[#17212B]/75 transition-colors duration-300 hover:bg-white/45 hover:text-[#17212B]"
-            >
-              {link.label}
-            </a>
-          ))}
+          <div className="flex items-center">
+            {NAV_LINKS.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                className="rounded-full px-4 py-2 text-sm font-medium text-[#17212B]/75 transition-colors duration-300 hover:bg-white/45 hover:text-[#17212B]"
+              >
+                {link.label}
+              </a>
+            ))}
+          </div>
+
+          <a
+            href="#contact"
+            className="ml-1 rounded-full bg-[#17212B]/90 px-5 py-2.5 text-sm font-semibold text-white transition-colors duration-300 hover:bg-lime-700"
+          >
+            Contact
+          </a>
         </div>
-
-        <a
-          href="#contact"
-          className="ml-1 rounded-full bg-[#17212B]/90 px-5 py-2.5 text-sm font-semibold text-white transition-colors duration-300 hover:bg-lime-700"
-        >
-          Contact
-        </a>
       </motion.nav>
     </>
   );
