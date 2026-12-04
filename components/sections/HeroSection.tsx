@@ -7,6 +7,9 @@ import { Bricolage_Grotesque } from "next/font/google";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, ArrowDown } from "lucide-react";
 import MobileMenu from "./Mobile-menu";
+import HeroSceneLoader from "./hero/HeroSceneLoader";
+import HeroCloth from "./HeroCloth";
+import { useEffect, useRef } from "react";
 
 const display = Bricolage_Grotesque({
   subsets: ["latin"],
@@ -63,6 +66,7 @@ export default function HeroSection() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_85%_10%,rgba(163,230,53,0.07),transparent_45%),radial-gradient(ellipse_at_10%_90%,rgba(59,130,246,0.07),transparent_40%)]"
       />
+      <HeroCloth />
 
       {/* Header */}
       <header className="relative z-30 mx-auto flex max-w-[1360px] items-center justify-between px-6 py-6 sm:px-10 lg:px-16">
@@ -195,6 +199,7 @@ export default function HeroSection() {
             transition={{ duration: 1, delay: 0.2, ease }}
             className="relative mx-auto w-full max-w-[490px] lg:ml-auto"
           >
+            {/* <HeroSceneLoader />  */}
             <div className="rounded-[2rem] border border-white/10 bg-white/[0.03] p-2 shadow-[0_40px_100px_rgba(0,0,0,0.45)]">
               <div className="relative overflow-hidden rounded-[1.5rem] bg-[#111827]">
                 <Image

@@ -1,8 +1,8 @@
 "use client";
 
 import type React from "react";
-import { useState } from "react";
 import { motion } from "framer-motion";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -17,6 +17,148 @@ import {
 type FormStatus = "idle" | "success" | "error";
 
 const ease = [0.16, 1, 0.3, 1] as const;
+
+const NAV_LINKS = [
+  { label: "Work", href: "#work" },
+  { label: "Services", href: "#services" },
+  { label: "Process", href: "#process" },
+];
+
+function buildDisplacementMap(w: number, h: number) {
+  const bezel = Math.min(22, h / 2.5);
+  const r = h / 2;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+<defs>
+<linearGradient id="Y" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#0F0"/><stop offset="100%" stop-color="#000"/></linearGradient>
+<linearGradient id="X" x1="0" x2="1" y1="0" y2="0"><stop offset="0%" stop-color="#F00"/><stop offset="100%" stop-color="#000"/></linearGradient>
+</defs>
+<rect width="${w}" height="${h}" fill="#808080"/>
+<g style="filter:blur(2px)">
+<rect width="${w}" height="${h}" rx="${r}" fill="#000080"/>
+<rect width="${w}" height="${h}" rx="${r}" fill="url(#Y)" style="mix-blend-mode:screen"/>
+<rect width="${w}" height="${h}" rx="${r}" fill="url(#X)" style="mix-blend-mode:screen"/>
+<rect x="${bezel}" y="${bezel}" width="${w - bezel * 2}" height="${h - bezel * 2}" rx="${r - bezel}" fill="hsl(0 0% 50% / 0.93)" style="filter:blur(10px)"/>
+</g>
+</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function LiquidGlassNav() {
+  const ref = useRef<HTMLElement>(null);
+  const filterId = `liquid-${useId().replace(/:/g, "")}`;
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [refracts, setRefracts] = useState(false);
+
+  useEffect(() => {
+    // backdrop-filter: url(#svg) only renders properly in Chromium
+    const ua = navigator.userAgent;
+    const chromium =
+      /Chrome|Chromium|Edg\//.test(ua) && !/Firefox|iPhone|iPad|iPod/.test(ua);
+    setRefracts(chromium);
+
+    const el = ref.current;
+    if (!el) return;
+
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      setSize({ w: Math.round(rect.width), h: Math.round(rect.height) });
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const frosted = "blur(16px) saturate(1.6) brightness(1.06)";
+  const backdrop =
+    refracts && size
+      ? `url(#${filterId}) blur(1.5px) saturate(1.5) brightness(1.08)`
+      : frosted;
+
+  return (
+    <>
+      {refracts && size && (
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none fixed h-0 w-0"
+          colorInterpolationFilters="sRGB"
+        >
+          <filter
+            id={filterId}
+            x="0"
+            y="0"
+            width="100%"
+            height="100%"
+            colorInterpolationFilters="sRGB"
+          >
+            <feImage
+              href={buildDisplacementMap(size.w, size.h)}
+              x="0"
+              y="0"
+              width={size.w}
+              height={size.h}
+              result="map"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="map"
+              scale="64"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </svg>
+      )}
+
+      <motion.nav
+        ref={ref}
+        initial={{ opacity: 0, y: -24 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.8, ease, delay: 0.2 }}
+        aria-label="Primary"
+        className="fixed left-1/2 top-5 z-50 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/50 bg-white/10 p-1.5 pl-5 text-[#17212B]"
+        style={{
+          backdropFilter: backdrop,
+          WebkitBackdropFilter: frosted,
+          boxShadow: [
+            "inset 0 1px 0 rgba(255,255,255,0.85)",
+            "inset 0 -1px 0 rgba(255,255,255,0.35)",
+            "inset 0 0 22px rgba(255,255,255,0.28)",
+            "0 12px 40px rgba(23,33,43,0.14)",
+            "0 1px 3px rgba(23,33,43,0.08)",
+          ].join(", "),
+        }}
+      >
+        <a
+          href="#"
+          className="mr-3 text-sm font-semibold tracking-tight text-[#17212B]"
+        >
+          Pointone<span className="text-lime-700">.</span>
+        </a>
+
+        <div className="hidden items-center sm:flex">
+          {NAV_LINKS.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className="rounded-full px-4 py-2 text-sm font-medium text-[#17212B]/75 transition-colors duration-300 hover:bg-white/45 hover:text-[#17212B]"
+            >
+              {link.label}
+            </a>
+          ))}
+        </div>
+
+        <a
+          href="#contact"
+          className="ml-1 rounded-full bg-[#17212B]/90 px-5 py-2.5 text-sm font-semibold text-white transition-colors duration-300 hover:bg-lime-700"
+        >
+          Contact
+        </a>
+      </motion.nav>
+    </>
+  );
+}
 
 export default function ContactSection() {
   const [formData, setFormData] = useState({
@@ -112,6 +254,7 @@ export default function ContactSection() {
       id="contact"
       className="relative isolate overflow-hidden bg-[#F6F7F2] py-24 text-[#17212B] sm:py-28 lg:py-32"
     >
+      <LiquidGlassNav />
       {/* Background atmosphere */}
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
         {/* Subtle grid */}
