@@ -13,6 +13,7 @@ import {
   type Variants,
 } from "framer-motion";
 import { Quote, Star, ArrowUpRight } from "lucide-react";
+import { createFrameMonitor, detectPerfTier, usePerfTier } from "@/lib/perf";
 
 const ease: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -80,10 +81,6 @@ const cardEntranceVariants: Variants = {
 
 /* ------------------------------------------------------------------ */
 /* Liquid: fills the section as you scroll                             */
-/*  - 1D wave-equation height field (real ripples that propagate)      */
-/*  - three parallax layers with foam line                             */
-/*  - a pour stream that splashes into the surface while it rises      */
-/*  - cursor disturbs the liquid; scroll speed sloshes it              */
 /* ------------------------------------------------------------------ */
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -107,11 +104,19 @@ function LiquidFill({
     if (!ctx) return;
 
     // ---- tuning knobs ----
-    const OVERFILL = 1.08; // >1 so the liquid fully covers the stage at the end
-    const FILL_CURVE = 1.8; // higher = stays low longer, then rises faster
+    const OVERFILL = 1.08;
+    const FILL_CURVE = 1.8;
     const WAVE_AMP = 7;
-    const STREAM_X = 0.82; // pour position across the width (0..1)
+    const STREAM_X = 0.82;
     const STREAM_WIDTH = 15;
+    const STEP = 1 / 60;
+
+    // ---- quality ladder: 0 full, 1 lighter (dpr 1, coarser surface, 30 fps), static after that ----
+    let quality = detectPerfTier() === "low" ? 1 : 0;
+    let staticMode = false;
+    const colStep = () => (quality === 0 ? 8 : 12);
+    const dprCap = () => (quality === 0 ? 1.5 : 1);
+    const minFrameMs = () => (quality === 0 ? 0 : 1000 / 30 - 2);
 
     const layers = [
       {
@@ -160,19 +165,21 @@ function LiquidFill({
       lastPx = 0,
       lastPy = 0,
       hasPointer = false;
+    let empty = true;
 
     const resize = () => {
       const r = host.getBoundingClientRect();
       W = Math.max(1, Math.floor(r.width));
       H = Math.max(1, Math.floor(r.height));
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      dpr = Math.min(window.devicePixelRatio || 1, dprCap());
       canvas.width = Math.floor(W * dpr);
       canvas.height = Math.floor(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      N = Math.ceil(W / 8) + 1;
+      N = Math.ceil(W / colStep()) + 1;
       hgt = new Float32Array(N);
       vel = new Float32Array(N);
       Y = [new Float32Array(N), new Float32Array(N), new Float32Array(N)];
+      empty = true;
     };
 
     const targetLevel = () => {
@@ -193,9 +200,32 @@ function LiquidFill({
       }
     };
 
+    // ---- input: handlers only store numbers; layout is read once per frame ----
+    let clientX = 0,
+      clientY = 0,
+      pointerSeen = false,
+      splash = false;
+    let rect = host.getBoundingClientRect();
+    let rectDirty = false;
+
+    const readPointer = () => {
+      if (!pointerSeen) return;
+      if (rectDirty) {
+        rect = host.getBoundingClientRect();
+        rectDirty = false;
+      }
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      hasPointer = x >= 0 && x <= W && y >= 0 && y <= H;
+      if (hasPointer) {
+        px = x;
+        py = y;
+      }
+    };
+
     // ---- physics step (fixed 60 Hz) ----
     const step = () => {
-      t += 1 / 60;
+      t += STEP;
       level += (targetLevel() - level) * 0.08;
 
       // scroll speed sloshes the whole surface
@@ -238,8 +268,16 @@ function LiquidFill({
 
     // ---- drawing ----
     const render = (animated: boolean) => {
+      if (level < 0.003) {
+        // nothing to show: clear once, then skip all canvas work
+        if (!empty) {
+          ctx.clearRect(0, 0, W, H);
+          empty = true;
+        }
+        return;
+      }
+      empty = false;
       ctx.clearRect(0, 0, W, H);
-      if (level < 0.003) return;
 
       const base = H - level * H * OVERFILL;
       const A = animated ? WAVE_AMP : WAVE_AMP * 0.55;
@@ -324,63 +362,123 @@ function LiquidFill({
         else ctx.moveTo(x, front[i]);
       }
       ctx.lineJoin = "round";
-      ctx.strokeStyle = "rgba(255,255,255,0.14)";
-      ctx.lineWidth = 7;
-      ctx.stroke();
+      if (quality === 0) {
+        // wide soft glow: skipped on lighter quality
+        ctx.strokeStyle = "rgba(255,255,255,0.14)";
+        ctx.lineWidth = 7;
+        ctx.stroke();
+      }
       ctx.strokeStyle = "rgba(255,255,255,0.8)";
       ctx.lineWidth = 1.5;
       ctx.stroke();
     };
 
-    resize();
+    // ---- input listeners ----
+    const onMove = (e: PointerEvent) => {
+      clientX = e.clientX;
+      clientY = e.clientY;
+      pointerSeen = true;
+    };
+    const onDown = () => {
+      splash = true;
+    };
+    const onScroll = () => {
+      rectDirty = true;
+    };
+    let inputAttached = false;
+    const attachInput = () => {
+      if (inputAttached) return;
+      inputAttached = true;
+      window.addEventListener("pointermove", onMove, { passive: true });
+      window.addEventListener("pointerdown", onDown, { passive: true });
+      window.addEventListener("scroll", onScroll, { passive: true });
+    };
+    const detachInput = () => {
+      if (!inputAttached) return;
+      inputAttached = false;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("scroll", onScroll);
+    };
 
-    // ---- reduced motion: static liquid that just rises with scroll ----
-    if (reduce) {
-      const draw = () => {
-        level = targetLevel();
-        render(false);
-      };
-      draw();
-      const unsub = progress.on("change", draw);
-      const ro = new ResizeObserver(() => {
-        resize();
-        draw();
-      });
-      ro.observe(host);
-      return () => {
-        unsub();
-        ro.disconnect();
-      };
-    }
-
-    // ---- animated loop, paused when offscreen / tab hidden ----
+    // ---- loop state ----
     let raf = 0,
       last = 0,
+      lastDraw = 0,
       acc = 0,
       running = false;
     let inView = true,
       tabVisible = true;
 
+    // ---- static mode (reduced motion, or device too slow) ----
+    // Liquid just rises with scroll; redraws are throttled to one per frame.
+    let staticRaf = 0;
+    let unsubStatic: (() => void) | null = null;
+    const drawStatic = () => {
+      staticRaf = 0;
+      level = targetLevel();
+      render(false);
+    };
+    const goStatic = () => {
+      if (staticMode) return;
+      staticMode = true;
+      running = false;
+      cancelAnimationFrame(raf);
+      detachInput();
+      hasPointer = false;
+      drawStatic();
+      unsubStatic = progress.on("change", () => {
+        if (!staticRaf) staticRaf = requestAnimationFrame(drawStatic);
+      });
+    };
+
+    const monitor = createFrameMonitor(() => {
+      if (quality === 0) {
+        quality = 1;
+        resize();
+      } else {
+        goStatic();
+      }
+    });
+
     const frame = (now: number) => {
       if (!running) return;
-      acc += Math.min(0.05, (now - last) / 1000);
+      raf = requestAnimationFrame(frame);
+      const delta = now - last;
       last = now;
+      monitor.sample(delta);
+      if (!running) return;
+
+      acc += Math.min(0.05, delta / 1000);
+      if (now - lastDraw < minFrameMs()) return;
+      lastDraw = now;
+
+      readPointer();
+      if (splash) {
+        splash = false;
+        if (hasPointer && level > 0.02) poke(px, -14, 5);
+      }
+
       let steps = 0;
-      while (acc >= 1 / 60 && steps < 3) {
+      while (acc >= STEP && steps < 3) {
         step();
-        acc -= 1 / 60;
+        acc -= STEP;
         steps++;
       }
-      if (steps === 3) acc = 0;
+      if (acc >= STEP) acc = 0;
       render(true);
-      raf = requestAnimationFrame(frame);
     };
+
     const sync = () => {
-      const should = inView && tabVisible;
+      const should = inView && tabVisible && !staticMode;
       if (should && !running) {
         running = true;
         last = performance.now();
+        lastDraw = 0;
+        acc = 0;
         lastScroll = window.scrollY;
+        rectDirty = true;
+        monitor.reset();
         raf = requestAnimationFrame(frame);
       } else if (!should && running) {
         running = false;
@@ -388,22 +486,9 @@ function LiquidFill({
       }
     };
 
-    const onMove = (e: PointerEvent) => {
-      const r = host.getBoundingClientRect();
-      const x = e.clientX - r.left;
-      const y = e.clientY - r.top;
-      hasPointer = x >= 0 && x <= W && y >= 0 && y <= H;
-      if (hasPointer) {
-        px = x;
-        py = y;
-      }
-    };
-    const onDown = () => {
-      if (hasPointer && level > 0.02) poke(px, -14, 5);
-    };
-
-    window.addEventListener("pointermove", onMove, { passive: true });
-    window.addEventListener("pointerdown", onDown, { passive: true });
+    resize();
+    if (reduce) goStatic();
+    else attachInput();
 
     const io = new IntersectionObserver(
       ([e]) => {
@@ -422,7 +507,11 @@ function LiquidFill({
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     const ro = new ResizeObserver(() => {
       if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(resize, 120);
+      resizeTimer = setTimeout(() => {
+        resize();
+        rectDirty = true;
+        if (staticMode) drawStatic();
+      }, 120);
     });
     ro.observe(host);
 
@@ -431,12 +520,13 @@ function LiquidFill({
     return () => {
       running = false;
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(staticRaf);
+      unsubStatic?.();
       if (resizeTimer) clearTimeout(resizeTimer);
       io.disconnect();
       ro.disconnect();
       document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerdown", onDown);
+      detachInput();
     };
   }, [progress, reduce]);
 
@@ -455,11 +545,12 @@ function LiquidFill({
 function TestimonialCard({
   testimonial,
   index,
-  reduce,
+  lite,
 }: {
   testimonial: (typeof testimonials)[number];
   index: number;
-  reduce: boolean;
+  /** reduced motion or low-end device: no 3D entrance, no tilt, no extra layers */
+  lite: boolean;
 }) {
   const mx = useMotionValue(0.5);
   const my = useMotionValue(0.5);
@@ -472,7 +563,7 @@ function TestimonialCard({
   const sheen = useMotionTemplate`radial-gradient(360px circle at ${gx} ${gy}, rgba(255,255,255,0.85), rgba(190,242,100,0.18) 35%, transparent 65%)`;
 
   const onMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (reduce || e.pointerType !== "mouse") return;
+    if (lite || e.pointerType !== "mouse") return;
     const r = e.currentTarget.getBoundingClientRect();
     mx.set((e.clientX - r.left) / r.width);
     my.set((e.clientY - r.top) / r.height);
@@ -484,22 +575,32 @@ function TestimonialCard({
 
   return (
     <motion.div
-      variants={reduce ? cardVariants : cardEntranceVariants}
-      style={{ transformPerspective: 1200, transformOrigin: "50% 100%" }}
+      variants={lite ? cardVariants : cardEntranceVariants}
+      style={
+        lite
+          ? undefined
+          : { transformPerspective: 1200, transformOrigin: "50% 100%" }
+      }
       className="h-full"
     >
       <motion.article
-        onPointerMove={onMove}
-        onPointerLeave={onLeave}
-        style={{
-          rotateX: reduce ? 0 : rotateX,
-          rotateY: reduce ? 0 : rotateY,
-          transformStyle: "preserve-3d",
-          transformPerspective: 1000,
-        }}
-        whileHover={reduce ? undefined : { y: -7 }}
+        onPointerMove={lite ? undefined : onMove}
+        onPointerLeave={lite ? undefined : onLeave}
+        style={
+          lite
+            ? undefined
+            : {
+                rotateX,
+                rotateY,
+                transformStyle: "preserve-3d",
+                transformPerspective: 1000,
+              }
+        }
+        whileHover={lite ? undefined : { y: -7 }}
         transition={{ duration: 0.3, ease }}
-        className="group relative flex h-full min-h-[360px] flex-col p-7 will-change-transform sm:p-8"
+        className={`group relative flex h-full min-h-[360px] flex-col p-7 sm:p-8 ${
+          lite ? "" : "will-change-transform"
+        }`}
       >
         {/* Glass body. Kept as its own layer: filters on the 3D element itself would flatten its depth. */}
         <div
@@ -507,16 +608,18 @@ function TestimonialCard({
           className="pointer-events-none absolute inset-0 overflow-hidden rounded-[1.75rem] border border-slate-200/80 bg-white/75 shadow-[0_12px_50px_rgba(15,23,42,0.06)] transition-[border-color,box-shadow] duration-500 group-hover:border-lime-300 group-hover:shadow-[0_30px_80px_rgba(15,23,42,0.14)]"
         >
           <div className="absolute inset-0 bg-gradient-to-br from-lime-100/50 via-transparent to-violet-100/50 opacity-70 transition-opacity duration-500 group-hover:opacity-100" />
-          <motion.div
-            style={{ background: sheen }}
-            className="absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-          />
+          {!lite && (
+            <motion.div
+              style={{ background: sheen }}
+              className="absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+            />
+          )}
           <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white to-transparent" />
         </div>
 
         <div
           className="relative flex items-center justify-between"
-          style={{ transform: "translateZ(20px)" }}
+          style={lite ? undefined : { transform: "translateZ(20px)" }}
         >
           <div className="flex items-center gap-1 text-amber-500">
             {[1, 2, 3, 4, 5].map((star) => (
@@ -531,7 +634,7 @@ function TestimonialCard({
 
         <div
           className="relative mt-9 flex-1"
-          style={{ transform: "translateZ(36px)" }}
+          style={lite ? undefined : { transform: "translateZ(36px)" }}
         >
           <Quote size={30} strokeWidth={1.5} className="text-lime-600/60" />
 
@@ -542,7 +645,7 @@ function TestimonialCard({
 
         <div
           className="relative mt-9 border-t border-slate-200 pt-6"
-          style={{ transform: "translateZ(24px)" }}
+          style={lite ? undefined : { transform: "translateZ(24px)" }}
         >
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-lime-200 bg-gradient-to-br from-lime-100 to-violet-100 text-sm font-bold text-slate-700 shadow-[0_8px_18px_rgba(15,23,42,0.08)]">
@@ -580,6 +683,8 @@ function TestimonialCard({
 
 export default function TestimonialsSection() {
   const reduce = !!useReducedMotion();
+  const tier = usePerfTier();
+  const lite = reduce || tier === "low";
   const sectionRef = useRef<HTMLElement>(null);
 
   // 0 when the section is about to be pinned, 1 when its bottom reaches the viewport bottom.
@@ -593,13 +698,13 @@ export default function TestimonialsSection() {
       ref={sectionRef}
       className="relative isolate overflow-clip bg-[#F6F7F2] py-24 text-[#111827] sm:py-28 lg:pb-44 lg:pt-32"
     >
-      {/* Background gradients */}
+      {/* Background glows: radial gradients instead of huge blur() filters (same look, far cheaper) */}
       <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-        <div className="absolute -left-40 -top-40 h-[520px] w-[520px] rounded-full bg-lime-300/30 blur-[130px]" />
+        <div className="absolute -left-[170px] -top-[170px] h-[780px] w-[780px] rounded-full bg-[radial-gradient(closest-side,rgba(190,242,100,0.30),rgba(190,242,100,0.14)_55%,transparent)]" />
 
-        <div className="absolute right-[-120px] top-[10%] h-[480px] w-[480px] rounded-full bg-violet-300/25 blur-[140px]" />
+        <div className="absolute -right-[260px] top-[calc(10%-140px)] h-[760px] w-[760px] rounded-full bg-[radial-gradient(closest-side,rgba(196,181,253,0.25),rgba(196,181,253,0.11)_55%,transparent)]" />
 
-        <div className="absolute bottom-[-180px] left-[35%] h-[450px] w-[450px] rounded-full bg-blue-200/30 blur-[140px]" />
+        <div className="absolute -bottom-[320px] left-[calc(35%-140px)] h-[730px] w-[730px] rounded-full bg-[radial-gradient(closest-side,rgba(191,219,254,0.30),rgba(191,219,254,0.14)_55%,transparent)]" />
 
         <div className="absolute inset-0 bg-[linear-gradient(rgba(15,23,42,0.025)_1px,transparent_1px),linear-gradient(90deg,rgba(15,23,42,0.025)_1px,transparent_1px)] [background-size:64px_64px]" />
       </div>
@@ -668,7 +773,7 @@ export default function TestimonialsSection() {
               key={testimonial.name}
               testimonial={testimonial}
               index={index}
-              reduce={reduce}
+              lite={lite}
             />
           ))}
         </motion.div>
